@@ -1,0 +1,85 @@
+# This is a basic workflow to help you get started with Actions
+
+name: Build X-SETINGS APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # GitHub's ubuntu-latest runner already contains Android SDK.
+      # Reuse it instead of downloading another cmdline-tools version.
+      - name: Use preinstalled Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "Using Android SDK at: $SDK_ROOT"
+          if [ ! -d "$SDK_ROOT" ]; then
+            echo "ERROR: Android SDK directory not found: $SDK_ROOT"
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "Installed platforms:"
+          ls -1 "$SDK_ROOT/platforms" 2>/dev/null || true
+          echo "Installed build-tools:"
+          ls -1 "$SDK_ROOT/build-tools" 2>/dev/null || true
+          if [ ! -d "$SDK_ROOT/platforms/android-35" ]; then
+            echo "ERROR: Android SDK Platform 35 is not preinstalled on this runner."
+            exit 1
+          fi
+          if [ ! -d "$SDK_ROOT/build-tools/35.0.0" ]; then
+            echo "ERROR: Android Build Tools 35.0.0 is not preinstalled on this runner."
+            exit 1
+          fi
+
+      - name: Locate Android project
+        shell: bash
+        run: |
+          if [ -f settings.gradle ] || [ -f settings.gradle.kts ]; then
+            PROJECT_DIR="."
+          elif [ -f X-SETINGS/settings.gradle ] || [ -f X-SETINGS/settings.gradle.kts ]; then
+            PROJECT_DIR="X-SETINGS"
+          else
+            echo "ERROR: settings.gradle not found in repository root or X-SETINGS/"
+            exit 1
+          fi
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Project directory: $PROJECT_DIR"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_DIR"
+          gradle --no-daemon clean assembleDebug --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: X-SETINGS-debug
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
